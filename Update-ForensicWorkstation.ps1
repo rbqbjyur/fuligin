@@ -74,6 +74,12 @@
     script's own shortcut passes it; a run started from Explorer pauses
     anyway).
 
+.PARAMETER NoBrowser
+    Opens no vendor's page in the browser: a tool awaiting a hand download,
+    or a watched tool with a newer version out, is a warning with its page
+    in the console and the log, and nothing more. For a run nobody watches
+    (the scheduled update never opens a page anyway).
+
 .PARAMETER NoSelfUpdate
     Runs this copy as it is, without checking for a newer release. The run
     handed over after a self-update uses it.
@@ -147,6 +153,7 @@ param(
     [string[]]$Category = @(),
     [string[]]$Tool = @(),
     [switch]$Pause,
+    [switch]$NoBrowser,
     [switch]$NoSelfUpdate,
     [switch]$ElevatedRelaunch,
     [ValidateSet('Enable', 'Disable')]
@@ -156,7 +163,7 @@ param(
 
 # ============================== CONFIG ==============================
 
-$WorkstationVersion = '1.1.0'
+$WorkstationVersion = '1.2.0'
 
 # No script-wide error suppression: every unit of work has its own try/catch.
 # Progress bars are off: Invoke-WebRequest in PowerShell 5.1 is many times
@@ -1051,14 +1058,18 @@ function Write-NothingToDoLine {
 # check's outcome. A name longer than the column has its line to itself and
 # the outcome starts the next line at the outcome's column.
 function Write-CheckLine {
-    param([string]$Name, [string]$Detail)
+    param([string]$Name, [string]$Detail, [string]$MoreDetail = '')
     $detailColumn = 2 + $script:CheckNameWidth + 1
     if ($Name.Length -gt $script:CheckNameWidth) {
         Write-ConsoleLine -Text $Name -Indent 2
         Write-ConsoleLine -Text $Detail -Indent $detailColumn -ContinuationIndent $detailColumn
-        return
+    } else {
+        Write-ConsoleLine -Text ($Name.PadRight($script:CheckNameWidth) + ' ' + $Detail) -Indent 2 -ContinuationIndent $detailColumn
     }
-    Write-ConsoleLine -Text ($Name.PadRight($script:CheckNameWidth) + ' ' + $Detail) -Indent 2 -ContinuationIndent $detailColumn
+    # A sentence on a line of its own under the first (where the first is a
+    # path, so the words before it don't push it past the 80th column); a
+    # wrapped line continues two columns in, as free text does.
+    if ($MoreDetail) { Write-ConsoleLine -Text $MoreDetail -Indent $detailColumn -ContinuationIndent ($detailColumn + 2) }
 }
 
 # The status a check gives in a dry run's result: is the workstation
@@ -2822,6 +2833,7 @@ function Get-RelaunchArgumentList {
     if ($script:Category.Count -gt 0) { $arguments += " -Category `"$($script:Category -join ',')`"" }
     if ($script:Tool.Count -gt 0) { $arguments += " -Tool `"$($script:Tool -join ',')`"" }
     if ($PauseAtExit) { $arguments += ' -Pause' }
+    if ($script:NoBrowser) { $arguments += ' -NoBrowser' }
     if ($NoSelfUpdate) { $arguments += ' -NoSelfUpdate' }
     if ($ElevatedRelaunch) { $arguments += ' -ElevatedRelaunch' }
     if ($script:ScheduledUpdate) { $arguments += " -ScheduledUpdate $($script:ScheduledUpdate)" }
@@ -4208,15 +4220,19 @@ function Update-MachinePath {
     $lines = New-Object System.Collections.Generic.List[string]
     $keptText = ''
     if ($keptForInstalled.Count -gt 0) { $keptText = ", $($keptForInstalled.Count) kept (still installed, no longer in the catalogue): $($keptForInstalled -join ', ')" }
-    if ($added.Count -eq 0 -and $removedCount -eq 0 -and -not $keptText) {
+    $refusedText = ''
+    if ($refused.Count -gt 0) { $refusedText = ", $($refused.Count) refused (see Failures)" }
+    if ($added.Count -eq 0 -and $removedCount -eq 0 -and -not $keptText -and $refused.Count -eq 0) {
         $lines.Add("machine PATH already has every tool folder ($($wanted.Count))")
+    } elseif ($added.Count -eq 0 -and $removedCount -eq 0 -and -not $keptText) {
+        $lines.Add("machine PATH already has every tool folder allowed on it ($($wanted.Count))$refusedText")
     } elseif ($added.Count -eq 0 -and $removedCount -eq 0) {
-        $lines.Add("machine PATH: 0 folder(s) added, 0 removed$keptText")
+        $lines.Add("machine PATH: 0 folder(s) added, 0 removed$keptText$refusedText")
     } elseif ($newValue.Length -gt 2047) {
         throw "the machine PATH would be $($newValue.Length) characters, over 2047: not changed"
     } else {
         Set-MachinePathValue -Value $newValue
-        $lines.Add("machine PATH: $($added.Count) folder(s) added, $removedCount removed$keptText")
+        $lines.Add("machine PATH: $($added.Count) folder(s) added, $removedCount removed$keptText$refusedText")
     }
     $State.PathEntries = @($wanted)
     foreach ($refusal in $refused) { Add-RunFailure -Message "PATH: $refusal" }
@@ -4996,18 +5012,20 @@ try {
 Write-SectionHeading -Title 'Script'
 $selfUpdateAllowed = (-not $NoSelfUpdate) -and [bool]$SelfUpdateRepository
 $scriptCheck = Get-ScriptCheck -RunningPath $PSCommandPath -RunningSha256 $scriptSha256 -SelfUpdateAllowed $selfUpdateAllowed
+# The installed copy's line: its path first, on a line of its own, then
+# what it is.
 $scriptCopyDetail = ''
 switch ($scriptCheck.CopyAction) {
-    'Install'        { $scriptCopyDetail = "no copy under $(Format-Unbreakable -Text $installRoot) yet: an update installs this file there, with its shortcut" }
-    'Replace'        { $scriptCopyDetail = "the copy under $(Format-Unbreakable -Text $installRoot) ($($scriptCheck.ProtectedVersion)) differs from this file: an update replaces it with this file" }
-    'NewerInstalled' { $scriptCopyDetail = "a newer copy ($($scriptCheck.ProtectedVersion)) is installed at $(Format-Unbreakable -Text $scriptCheck.ProtectedPath): run its shortcut; this run continues with $WorkstationVersion" }
+    'Install'        { $scriptCopyDetail = "not there yet: an update installs this file there, with its shortcut" }
+    'Replace'        { $scriptCopyDetail = "$($scriptCheck.ProtectedVersion) there differs from this file: an update replaces it with this file" }
+    'NewerInstalled' { $scriptCopyDetail = "a newer copy ($($scriptCheck.ProtectedVersion)) is installed there: run its shortcut; this run continues with $WorkstationVersion" }
     default {
-        if ($scriptCheck.RunningIsProtected) { $scriptCopyDetail = "running the installed copy at $(Format-Unbreakable -Text $scriptCheck.ProtectedPath)" }
-        elseif ($scriptCheck.ProtectedVersion) { $scriptCopyDetail = "the installed copy at $(Format-Unbreakable -Text $scriptCheck.ProtectedPath) is this file" }
+        if ($scriptCheck.RunningIsProtected) { $scriptCopyDetail = "running the installed copy" }
+        elseif ($scriptCheck.ProtectedVersion) { $scriptCopyDetail = "the installed copy is this file" }
     }
 }
 Write-CheckLine -Name 'This script' -Detail $scriptCheck.Detail
-if ($scriptCopyDetail) { Write-CheckLine -Name 'Installed copy' -Detail $scriptCopyDetail }
+if ($scriptCopyDetail) { Write-CheckLine -Name 'Installed copy' -Detail (Format-Unbreakable -Text $scriptCheck.ProtectedPath) -MoreDetail $scriptCopyDetail }
 if ($scriptCheck.CopyAction -eq 'NewerInstalled') { Add-RunWarning -Message "This copy ($WorkstationVersion) is older than the installed one ($($scriptCheck.ProtectedVersion)) at $(Format-Unbreakable -Text $scriptCheck.ProtectedPath): run its shortcut." }
 if ($scriptCheck.ReleaseStatus -eq 'Unknown') { Add-RunWarning -Message "This script: $($scriptCheck.Detail)" }
 
@@ -5294,6 +5312,7 @@ foreach ($ancillaryCheck in @($ancillaryChecks | Where-Object { @('NotInstalled'
     $plan.Add((Format-PlanLine -Action 'Sync' -Text "$($ancillaryCheck.Row.Description) ($($ancillaryCheck.Row.Tool) --sync)"))
 }
 $pageHandOffText = 'an update run opens that page in the default browser'
+if ($NoBrowser) { $pageHandOffText = 'this run does not open that page (-NoBrowser)' }
 if ($Scheduled) { $pageHandOffText = 'a notification offers that page' }
 foreach ($toolCheck in @($toolChecks | Where-Object { $_.Status -eq 'AwaitingDownload' })) { $plan.Add((Format-PlanLine -Action 'Download' -Text "by hand: $($toolCheck.Remote.FileName) from $($toolCheck.Remote.Url) into $(Format-Unbreakable -Text (Get-DownloadsFolder)); $pageHandOffText; this run can't install $($toolCheck.Tool.Name)")) }
 foreach ($watchedCheck in @($watchedChecks | Where-Object { $_.Status -eq 'UpdateAvailable' })) { $plan.Add((Format-PlanLine -Action 'Update' -Text "by hand: $($watchedCheck.Tool.Name) $($watchedCheck.Offered) from $($watchedCheck.PageUrl), with its own installer (this script only watches it); $pageHandOffText")) }
@@ -5314,7 +5333,8 @@ if ($dryRun) {
     $scriptDetail = $scriptCheck.Detail
     if ($scriptCheck.ReleaseStatus -eq 'Unknown') { $scriptStatus = 'WARN'; $scriptDetail += ' (see Warnings)' }
     if ($scriptCheck.ReleaseStatus -eq 'Changed') { $scriptStatus = 'WARN'; $scriptDetail = "$($scriptCheck.Remote.Version) available: would be installed" }
-    if (@('Install', 'Replace') -contains $scriptCheck.CopyAction) { $scriptStatus = 'WARN'; $scriptDetail += "; the copy under $(Format-Unbreakable -Text $installRoot) would be $($scriptCheck.CopyAction.ToLowerInvariant())d" }
+    $copyActionPastTense = @{ Install = 'installed'; Replace = 'replaced' }
+    if ($copyActionPastTense.ContainsKey($scriptCheck.CopyAction)) { $scriptStatus = 'WARN'; $scriptDetail += "; the copy under $(Format-Unbreakable -Text $installRoot) would be $($copyActionPastTense[$scriptCheck.CopyAction])" }
     Add-Result -Group 'Script' -Name 'this script' -Status $scriptStatus -Detail $scriptDetail
     foreach ($prerequisiteCheck in $prerequisiteChecks) {
         $name = $prerequisiteCheck.Prerequisite.DisplayName
@@ -5521,7 +5541,8 @@ foreach ($toolCheck in $toolChecks) {
             Add-RunWarning -Message "$($catalogueTool.Name): $($toolCheck.Detail)"
             # The vendor's page opens in the default browser once per page, at
             # the desktop's rights, so the download can start now; a
-            # scheduled run gathers the pages for its notifications instead.
+            # scheduled run gathers the pages for its notifications instead,
+            # and a run given -NoBrowser only says it didn't open it.
             if ($Scheduled) {
                 $page = @($handDownloadPages | Where-Object { $_.Url -eq $toolCheck.Remote.Url }) | Select-Object -First 1
                 if (-not $page) {
@@ -5529,6 +5550,8 @@ foreach ($toolCheck in $toolChecks) {
                     $handDownloadPages.Add($page)
                 }
                 $page.Tools.Add($catalogueTool.Name)
+            } elseif ($NoBrowser) {
+                Write-ConsoleLine -Text "$($catalogueTool.Category)\$($catalogueTool.Name): $($toolCheck.Remote.Url) not opened (-NoBrowser)" -Indent 2 -ContinuationIndent 4
             } elseif ([Environment]::UserInteractive -and $openedPages -notcontains $toolCheck.Remote.Url) {
                 try {
                     Open-PageInDefaultBrowser -Url $toolCheck.Remote.Url
@@ -5569,11 +5592,16 @@ foreach ($toolCheck in $toolChecks) {
 }
 
 # Watched tools with a newer version out: the vendor's page opens once (as
-# for a hand download), or, in a scheduled run, a notification at the end.
+# for a hand download), or, in a scheduled run, a notification at the end;
+# with -NoBrowser, a line saying it was not opened.
 $watchedUpdates = @($watchedChecks | Where-Object { $_.Status -eq 'UpdateAvailable' })
 foreach ($watchedCheck in $watchedChecks) {
     Add-WatchedToolResult -Check $watchedCheck
     if ($watchedCheck.Status -ne 'UpdateAvailable' -or $Scheduled) { continue }
+    if ($NoBrowser) {
+        Write-ConsoleLine -Text "$($watchedCheck.Tool.Category)\$($watchedCheck.Tool.Name): $($watchedCheck.Offered) is out; $($watchedCheck.PageUrl) not opened (-NoBrowser)" -Indent 2 -ContinuationIndent 4
+        continue
+    }
     if ([Environment]::UserInteractive -and $openedPages -notcontains $watchedCheck.PageUrl) {
         try {
             Open-PageInDefaultBrowser -Url $watchedCheck.PageUrl

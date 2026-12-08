@@ -106,10 +106,10 @@ for four seconds.
   SHA-256 in the release notes, and hands the run over to it before any
   other source is checked.
 - Opens Arsenal Image Mounter's downloads page in the default browser when
-  its zip is due and missing.
+  its zip is due and missing (not with `-NoBrowser`: the warning alone).
 - Watches tools that have installers of their own (FTK Imager, DCode): where
   one is installed and a newer version is out, it warns and opens the
-  vendor's page; it never installs them.
+  vendor's page (not with `-NoBrowser`); it never installs them.
 - Optionally keeps the workstation current by itself: a daily scheduled
   update, elevated without a prompt, silent unless something fails or a
   zip has to be downloaded by hand.
@@ -177,6 +177,7 @@ Unblock-File .\Update-ForensicWorkstation-*.ps1
 | `-Category` | Limits the run to these categories (what the tools examine; the table below). A name may be given without its spaces: `-Category FileActivity`. |
 | `-Tool` | Limits the run to these tools (names as in the catalogue). `-Family`, `-Category` and `-Tool` each take one or more names, separated by commas; an empty name (`-Tool ''`) stops the run before any work. |
 | `-Pause` | Keeps the window open at the end, for a run started from a shortcut (the script's own shortcut passes it; a run started from Explorer pauses anyway). |
+| `-NoBrowser` | Opens no vendor's page in the browser: a hand download due, or a watched tool's newer version, is a warning with its page and nothing more. For a run nobody watches. |
 | `-NoSelfUpdate` | Runs this copy as it is, without checking for a newer release. The run handed over after a self-update uses it. |
 | `-ScheduledUpdate` | `Enable` sets up the scheduled update (below), `Disable` removes it; nothing else is done in that run. |
 
@@ -299,8 +300,9 @@ removing the driver needs a restart.
 installed or updated by the script; it only keeps loose tools. Where one of
 these is installed, each run without a selection compares its version (from
 Windows' list of installed programs) with the vendor's latest and, when a
-newer one is out, warns with the vendor's page (opened in an update run, a
-notification in a scheduled one), as for a hand download:
+newer one is out, warns with the vendor's page (opened in an update run
+unless `-NoBrowser` is given, a notification in a scheduled one), as for a
+hand download:
 
 | Tool | Version read from |
 |---|---|
