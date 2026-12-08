@@ -4,6 +4,24 @@ Notable changes to fuligin, `Update-ForensicWorkstation.ps1`. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.2.0 - unreleased
+
+### Added
+- `-NoBrowser`: an update run opens no vendor's page in the browser. A hand
+  download that is due (Arsenal Image Mounter's zip), or a watched tool with
+  a newer version out, is a warning with its page, as before, and the
+  console says the page was not opened. The elevated relaunch and the run
+  handed over after a self-update keep it.
+
+### Fixed
+- The dry run's line for the script's own installed copy says "would be
+  installed" (before, "would be installd").
+- The "Installed copy" line gives the copy's path on a line of its own,
+  then what it is, so the path is no longer broken at the 80th column.
+- The PATH line no longer says the machine PATH "already has every tool
+  folder" when a command-line tool's folder was refused: it says how many
+  were refused (see Failures).
+
 ## 1.1.0 - 2026-11-15
 
 The project is now called fuligin, its repository `rbqbjyur/fuligin`. The
