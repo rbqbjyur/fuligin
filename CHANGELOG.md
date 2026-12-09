@@ -4,9 +4,23 @@ Notable changes to fuligin, `Update-ForensicWorkstation.ps1`. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 1.2.0 - unreleased
+## 1.2.0 - 2026-12-09
+
+Known issues: console text wraps at 80 columns, not 79, so on some
+80-column consoles a full line is followed by an empty one; a check
+line's detail that wraps continues at the column where a new detail would
+start. A synced content set (the EvtxECmd and SQLECmd maps, the RECmd
+batch files) is reported current from its folder and its recorded
+commit: a file deleted from it shows only in a `-Verify` run.
 
 ### Added
+- Velociraptor's extra artifacts kept imported: Velociraptor's own
+  `Server.Import.Extras` (the GUI's "Import Extra artifacts") runs
+  headless into the account's GUI datastore when one of its six bundles
+  has changed upstream, Velociraptor was installed or updated, or that
+  datastore doesn't have them; where the GUI was never started, its first
+  start is made headless. Checked every run as ancillary content; a failure
+  is a WARN. A full run makes about six more GitHub API calls.
 - `-NoBrowser`: an update run opens no vendor's page in the browser. A hand
   download that is due (Arsenal Image Mounter's zip), or a watched tool with
   a newer version out, is a warning with its page, as before, and the
@@ -16,8 +30,9 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - The dry run's line for the script's own installed copy says "would be
   installed" (before, "would be installd").
-- The "Installed copy" line gives the copy's path on a line of its own,
-  then what it is, so the path is no longer broken at the 80th column.
+- The "Installed copy" line says what the copy is, then gives its path on
+  a line of its own, four columns in, so the default path is no longer
+  broken at the 80th column.
 - The PATH line no longer says the machine PATH "already has every tool
   folder" when a command-line tool's folder was refused: it says how many
   were refused (see Failures).

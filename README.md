@@ -74,6 +74,16 @@ for four seconds.
   record changed or removed is a FAIL, a file not on record there
   afterwards a WARN. The tool's files stay on record as installed, so
   `-Verify` reports the same.
+- Keeps Velociraptor's extra artifacts (Windows.Triage.Targets, Sigma,
+  the Artifact Exchange and the rest) imported, as the GUI's "Import Extra
+  artifacts" does: Velociraptor's own `Server.Import.Extras`, run headless
+  (no browser, no window) into your account's GUI datastore, when a bundle
+  has changed upstream (the last commit to each of its six zips),
+  Velociraptor was installed or updated, or your GUI doesn't have them
+  yet. Where the GUI has never been started, it is started once, headless,
+  to make its datastore, then stopped. Afterwards Windows.Triage.Targets
+  must be among the GUI's artifacts. A failed import is a WARN and is
+  tried again next run; while Velociraptor runs, nothing is imported.
 - Verifies every download: SHA-256, the vendor's published hash where there
   is one (.NET, Arsenal Image Mounter, the Visual C++ Redistributable, AIM's
   driver package), the Authenticode signer of each exe the catalogue names
@@ -135,9 +145,10 @@ Unblock-File .\Update-ForensicWorkstation-*.ps1
 - An elevated prompt for an update, as the account whose desktop it is;
   `-CheckOnly` and `-Verify` run without. One update runs at a time on a
   machine.
-- Internet access to the vendors' download sites, GitHub (the maps, and
-  this script's releases) and Microsoft's .NET release metadata, through
-  the account's system proxy settings. GitHub limits calls from an address
+- Internet access to the vendors' download sites, GitHub (the maps,
+  Velociraptor's artifact bundles and this script's releases) and
+  Microsoft's .NET release metadata, through the account's system proxy
+  settings. GitHub limits calls from an address
   without an account; when the limit is reached, the run says so until it
   resets:
 
@@ -145,8 +156,8 @@ Unblock-File .\Update-ForensicWorkstation-*.ps1
   |---|---|
   | GitHub allows, per address, an hour | 60 |
   | With a token (below), an hour | 5,000 |
-  | A full run makes | about 9 |
-  | So full runs in an hour from one address, without a token | about 6 |
+  | A full run makes | about 15 |
+  | So full runs in an hour from one address, without a token | about 4 |
 
 ## Usage
 
@@ -252,7 +263,10 @@ the tool has saved its own settings there, the file is left as it is.
 SRUM-DUMP's exe is unsigned; it is checked against
 GitHub's digest and recorded by its SHA-256. Velociraptor's `gui` keeps its
 datastore in your temporary folder and serves its web interface on
-localhost, with a local client that collects from this machine.
+localhost, with a local client that collects from this machine. The
+extra artifacts are in that datastore: `velociraptor` from the PATH sees
+them with `--config %TEMP%\gui_datastore\server.config.yaml`, not
+without.
 
 The family says where a tool comes from; its category says what it
 examines, and that is how the workstation is laid out (Where things go):
