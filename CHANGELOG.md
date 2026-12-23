@@ -4,6 +4,36 @@ Notable changes to fuligin, `Update-ForensicWorkstation.ps1`. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.3.0 - 2026-12-23
+
+Known issues: console text wraps at 80 columns, not 79, so on some
+80-column consoles a full line is followed by an empty one; a check
+line's detail that wraps continues at the column where a new detail would
+start. A synced content set (the EvtxECmd and SQLECmd maps, the RECmd
+batch files) is reported current from its folder and its recorded
+commit: a file deleted from it shows only in a `-Verify` run.
+Arsenal Image Mounter's driver isn't installed or updated while the
+vendor's latest commit to its driver package names no version, as since
+2026-12-22: the run says WARN, and an installed driver stays. 1.2.0 does
+the same.
+
+### Added
+- `Windows.Triage.Latro`, the Velociraptor artifact of latro
+  (https://github.com/rbqbjyur/latro), imported from latro's latest release
+  into the account's GUI datastore, headless, with Velociraptor's own
+  `Server.Import.ArtifactBundle`: when a newer release is out, Velociraptor
+  was installed or updated, or that datastore doesn't have it. The zip is
+  checked against GitHub's SHA-256 digest and the stored definition against
+  the zip's. Checked every run as ancillary content; a failure is a WARN. A
+  full run makes one more GitHub API call, and `inventory.csv` has one more
+  `Ancillary` row.
+
+### Fixed
+- The extra artifacts' import no longer passes when a bundle's site answers
+  with an error page, such as a 404: Velociraptor logs no error for it and
+  exits 0. It is now a WARN naming the bundle, and the import is tried again
+  next run.
+
 ## 1.2.0 - 2026-12-09
 
 Known issues: console text wraps at 80 columns, not 79, so on some

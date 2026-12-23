@@ -41,7 +41,9 @@
     when a bundle has changed, Velociraptor was installed or updated, or
     that account's GUI doesn't have them yet; where the GUI has never been
     started it is started once, headless, to make its datastore, then
-    stopped. The command line sees them with the GUI's configuration
+    stopped. latro's artifact (Windows.Triage.Latro), from its latest
+    release, is imported into the same datastore the same way. The command
+    line sees them all with the GUI's configuration
     (--config <that datastore>\server.config.yaml).
 
     Every download is hashed (SHA-256), checked against the vendor's
@@ -172,7 +174,7 @@ param(
 
 # ============================== CONFIG ==============================
 
-$WorkstationVersion = '1.2.0'
+$WorkstationVersion = '1.3.0'
 
 # No script-wide error suppression: every unit of work has its own try/catch.
 # Progress bars are off: Invoke-WebRequest in PowerShell 5.1 is many times
@@ -584,8 +586,10 @@ $Sources = @(
 
 # --- Ancillary content ---
 # Content a tool fetches with its own command, checked every run. Fields:
-# Tool (a catalogue Name), Kind, Repository, RepositoryPath, Branch (the
-# marker: the last commit touching RepositoryPath there), Description.
+# Key (its record's name in state.json: unique, and never changed once
+# released), Tool (a catalogue Name), Kind, Repository, RepositoryPath,
+# Branch (the marker: the last commit touching RepositoryPath there),
+# Description.
 #   Sync    the tool's own --sync: Folder (inside the tool's folder; what
 #           --sync writes); RepositoryPath is the folder --sync downloads
 #   Import  Velociraptor's own import of its extra artifacts (the artifact
@@ -601,11 +605,18 @@ $Sources = @(
 #           request to the next). Repository, RepositoryPath and Branch name
 #           one of them, the Triage artifacts' zip, whose last deploy and
 #           SHA-256 the records keep.
+#           A row with a Source instead (a $Sources Name, with that kind's
+#           fields: Package, AssetPattern) imports one artifact from a
+#           project's latest release, into the same datastore: Artifact
+#           (Server.Import.ArtifactBundle, which Server.Import.Extras runs
+#           for each of its zips), Tag (the tag it gives the artifact) and
+#           CheckArtifact, the artifact's name. The asset is a zip holding
+#           <CheckArtifact>.yaml at its root and nothing else.
 $AncillaryContent = @(
-    [pscustomobject]@{ Tool = 'EvtxECmd'; Kind = 'Sync'; Folder = 'Maps';          Repository = 'EricZimmerman/evtx';    RepositoryPath = 'evtx/Maps';     Branch = 'master'; Description = 'EvtxECmd maps' }
-    [pscustomobject]@{ Tool = 'RECmd';    Kind = 'Sync'; Folder = 'BatchExamples'; Repository = 'EricZimmerman/RECmd';   RepositoryPath = 'BatchExamples'; Branch = 'master'; Description = 'RECmd batch files' }
-    [pscustomobject]@{ Tool = 'SQLECmd';  Kind = 'Sync'; Folder = 'Maps';          Repository = 'EricZimmerman/SQLECmd'; RepositoryPath = 'SQLMap/Maps';   Branch = 'master'; Description = 'SQLECmd maps' }
-    [pscustomobject]@{ Tool = 'Velociraptor'; Kind = 'Import'; Folder = ''; Repository = 'Velocidex/velociraptor-triage-collector'; RepositoryPath = 'artifacts/Velociraptor_Triage_v0.1.zip'; Branch = 'gh-pages'
+    [pscustomobject]@{ Key = 'EvtxECmd'; Tool = 'EvtxECmd'; Kind = 'Sync'; Folder = 'Maps';          Repository = 'EricZimmerman/evtx';    RepositoryPath = 'evtx/Maps';     Branch = 'master'; Description = 'EvtxECmd maps' }
+    [pscustomobject]@{ Key = 'RECmd'; Tool = 'RECmd';    Kind = 'Sync'; Folder = 'BatchExamples'; Repository = 'EricZimmerman/RECmd';   RepositoryPath = 'BatchExamples'; Branch = 'master'; Description = 'RECmd batch files' }
+    [pscustomobject]@{ Key = 'SQLECmd'; Tool = 'SQLECmd';  Kind = 'Sync'; Folder = 'Maps';          Repository = 'EricZimmerman/SQLECmd'; RepositoryPath = 'SQLMap/Maps';   Branch = 'master'; Description = 'SQLECmd maps' }
+    [pscustomobject]@{ Key = 'Velociraptor'; Tool = 'Velociraptor'; Kind = 'Import'; Folder = ''; Repository = 'Velocidex/velociraptor-triage-collector'; RepositoryPath = 'artifacts/Velociraptor_Triage_v0.1.zip'; Branch = 'gh-pages'
         Description = 'Velociraptor extra artifacts'; Artifact = 'Server.Import.Extras'; CheckArtifact = 'Windows.Triage.Targets'
         Bundles = @(
             [pscustomobject]@{ Url = 'https://sigma.velocidex.com/Velociraptor.Sigma.Artifacts.zip'; Repository = 'Velocidex/velociraptor-sigma-rules'; Branch = 'gh-pages'; Path = 'Velociraptor.Sigma.Artifacts.zip' }
@@ -615,6 +626,8 @@ $AncillaryContent = @(
             [pscustomobject]@{ Url = 'https://sqlitehunter.velocidex.com/SQLiteHunter.zip'; Repository = 'Velocidex/SQLiteHunter'; Branch = 'gh-pages'; Path = 'SQLiteHunter.zip' }
             [pscustomobject]@{ Url = 'https://triage.velocidex.com/artifacts/Velociraptor_Triage_v0.1.zip'; Repository = 'Velocidex/velociraptor-triage-collector'; Branch = 'gh-pages'; Path = 'artifacts/Velociraptor_Triage_v0.1.zip' }
         ) }
+    [pscustomobject]@{ Key = 'Windows.Triage.Latro'; Tool = 'Velociraptor'; Kind = 'Import'; Folder = ''; Source = 'GitHub'; Package = 'rbqbjyur/latro'; AssetPattern = '^Windows\.Triage\.Latro\.zip$'
+        Description = "latro's Velociraptor artifact"; Artifact = 'Server.Import.ArtifactBundle'; Tag = 'latro'; CheckArtifact = 'Windows.Triage.Latro' }
 )
 # Velociraptor's GUI mode: its datastore folder (in the account's temporary
 # folder), the configuration its first start writes there, and the local
@@ -2158,9 +2171,11 @@ function Get-DotNetLineRemote {
 # --sync downloads. For an import (Kind Import) the last commit touching
 # each bundle (one call each): the marker is one line per bundle, its URL
 # and that commit, so a change to any bundle means an import; Version, Url
-# and CommitUtc are the row's own bundle's (the Triage zip's deploy).
+# and CommitUtc are the row's own bundle's (the Triage zip's deploy). A row
+# with a Source is asked of that source, as a tool's row is.
 function Get-AncillaryRemote {
     param($AncillaryRow)
+    if ($AncillaryRow.Source) { return (Get-SourceRemote -Row $AncillaryRow) }
     $sources = @([pscustomobject]@{ Url = ''; Repository = $AncillaryRow.Repository; Branch = $AncillaryRow.Branch; Path = $AncillaryRow.RepositoryPath })
     if ($AncillaryRow.Kind -eq 'Import') { $sources = @($AncillaryRow.Bundles) }
     $bundleMarkers = New-Object System.Collections.Generic.List[string]
@@ -4111,7 +4126,7 @@ function Sync-AncillaryContent {
     $files += @($after.Keys | Sort-Object | ForEach-Object { @{ RelativePath = ($contentPrefix + $_); Length = $after[$_].Length; Sha256 = $after[$_].Sha256; Class = 'Ancillary' } })
     $record.Files = $files
 
-    $State.Ancillary[$AncillaryRow.Tool] = @{
+    $State.Ancillary[$AncillaryRow.Key] = @{
         Commit = $Remote.Marker; CommitUtc = $Remote.CommitUtc; CommitUrl = $Remote.Url; SyncedUtc = (Format-UtcTime -Time (Get-Date))
         FileCount = $after.Count; Added = $difference.Added.Count; Changed = $difference.Changed.Count; Removed = $difference.Removed.Count
     }
@@ -4124,16 +4139,31 @@ function Sync-AncillaryContent {
 
 # --- Velociraptor's extra artifacts (ancillary content, Kind Import) ---
 
-# Marks the import records of a tool as pending: an import of it is due and
-# has not finished. Set before an import starts and when the tool itself is
-# replaced, in the same state save; a finished import's new record has no
-# mark. A tool with no import record (none of Kind Import, or not imported
-# yet) is left as it is.
+# Marks the records of the given ancillary rows' imports as pending: an
+# import is due and has not finished. Set for one row before its import
+# starts, and for all of a tool's when the tool itself is replaced, in the
+# same state save; a finished import's new record has no mark. A row with no
+# import record (not of Kind Import, or not imported yet) is left as it is.
 function Set-ImportPending {
-    param($State, [string]$ToolName)
-    foreach ($row in @($script:AncillaryContent | Where-Object { $_.Kind -eq 'Import' -and $_.Tool -eq $ToolName })) {
-        if ($State.Ancillary.ContainsKey($row.Tool)) { $State.Ancillary[$row.Tool].ImportPending = $true }
+    param($State, $AncillaryRows)
+    foreach ($row in @($AncillaryRows | Where-Object { $_.Kind -eq 'Import' })) {
+        if ($State.Ancillary.ContainsKey($row.Key)) { $State.Ancillary[$row.Key].ImportPending = $true }
     }
+}
+
+# The file an artifact's definition is written to, relative to the
+# datastore's artifact_definitions\ (Windows.Triage.Targets as
+# Windows\Triage\Targets.yaml).
+function Get-DefinitionRelativePath {
+    param([string]$ArtifactName)
+    return ($ArtifactName.Replace('.', '\') + '.yaml')
+}
+
+# What an import's source offers, as its check and result lines name it.
+function Format-ImportOffer {
+    param($AncillaryRow, $Remote)
+    if ($AncillaryRow.Source) { return "release $($Remote.Version)" }
+    return "Triage zip deploy $($Remote.Version.Substring(0, 12))"
 }
 
 # The definition files in a GUI datastore (the import writes one per
@@ -4178,25 +4208,29 @@ function Get-VelociraptorGuiDatastore {
 function Get-ImportCheck {
     param($AncillaryRow, $Remote, $Record, $State)
     if (-not $Remote.Available) { return [pscustomobject]@{ Status = 'Unavailable'; Detail = $Remote.Detail } }
-    $deploy = "Triage zip deploy $($Remote.Version.Substring(0, 12))"
+    $offer = Format-ImportOffer -AncillaryRow $AncillaryRow -Remote $Remote
     $datastore = Get-VelociraptorGuiDatastore
     $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    if (-not $State.Tools.ContainsKey($AncillaryRow.Tool)) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: $($AncillaryRow.Tool) isn't installed; $deploy available" } }
-    if (-not $Record) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported yet; $deploy" } }
-    if ($Record.Place -ne $datastore -or $Record.Account -ne $account) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported for this account's GUI ($(Format-Unbreakable -Text $datastore)); $deploy" } }
-    if (-not [System.IO.File]::Exists((Join-Path $datastore $script:VelociraptorGuiConfigName))) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: the GUI's datastore is gone ($(Format-Unbreakable -Text $datastore)); $deploy" } }
-    if ($Record.ImportPending) { return [pscustomobject]@{ Status = 'Changed'; Detail = "the last import did not finish: import again; $deploy" } }
+    if (-not $State.Tools.ContainsKey($AncillaryRow.Tool)) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: $($AncillaryRow.Tool) isn't installed; $offer available" } }
+    if (-not $Record) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported yet; $offer" } }
+    if ($Record.Place -ne $datastore -or $Record.Account -ne $account) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported for this account's GUI ($(Format-Unbreakable -Text $datastore)); $offer" } }
+    if (-not [System.IO.File]::Exists((Join-Path $datastore $script:VelociraptorGuiConfigName))) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: the GUI's datastore is gone ($(Format-Unbreakable -Text $datastore)); $offer" } }
+    if ($Record.ImportPending) { return [pscustomobject]@{ Status = 'Changed'; Detail = "the last import did not finish: import again; $offer" } }
     $recordedDefinitions = @($Record.Definitions)
     $presentDefinitions = @(Get-VelociraptorDefinitionFile -Datastore $datastore)
     $missingDefinitions = @($recordedDefinitions | Where-Object { $presentDefinitions -notcontains $_ })
-    if ($recordedDefinitions.Count -eq 0 -or $missingDefinitions.Count -gt 0) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: the GUI's datastore lacks $($missingDefinitions.Count) of the $($recordedDefinitions.Count) definitions the import left; $deploy" } }
+    if ($recordedDefinitions.Count -eq 0 -or $missingDefinitions.Count -gt 0) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not imported: the GUI's datastore lacks $($missingDefinitions.Count) of the $($recordedDefinitions.Count) definitions the import left; $offer" } }
     $installedVersion = [string]$State.Tools[$AncillaryRow.Tool].Version
-    if ([string]$Record.ToolVersion -ne $installedVersion) { return [pscustomobject]@{ Status = 'Changed'; Detail = "imported with $($AncillaryRow.Tool) $(Format-DisplayVersion -Version ([string]$Record.ToolVersion)), $(Format-DisplayVersion -Version $installedVersion) installed: import again; $deploy" } }
+    if ([string]$Record.ToolVersion -ne $installedVersion) { return [pscustomobject]@{ Status = 'Changed'; Detail = "imported with $($AncillaryRow.Tool) $(Format-DisplayVersion -Version ([string]$Record.ToolVersion)), $(Format-DisplayVersion -Version $installedVersion) installed: import again; $offer" } }
+    if ($AncillaryRow.Source) {
+        if ($Record.Marker -ne $Remote.Marker) { return [pscustomobject]@{ Status = 'Changed'; Detail = "changed upstream: $offer (release $($Record.Version) imported)" } }
+        return [pscustomobject]@{ Status = 'Current'; Detail = "current ($offer)" }
+    }
     if ($Record.Marker -ne $Remote.Marker) {
         $changed = Get-ChangedBundleCount -RecordedMarker $Record.Marker -Remote $Remote
-        return [pscustomobject]@{ Status = 'Changed'; Detail = "changed upstream: $changed of $($AncillaryRow.Bundles.Count) bundles ($deploy of $($Remote.CommitUtc))" }
+        return [pscustomobject]@{ Status = 'Changed'; Detail = "changed upstream: $changed of $($AncillaryRow.Bundles.Count) bundles ($offer of $($Remote.CommitUtc))" }
     }
-    return [pscustomobject]@{ Status = 'Current'; Detail = "current ($deploy, $($AncillaryRow.Bundles.Count) bundles unchanged)" }
+    return [pscustomobject]@{ Status = 'Current'; Detail = "current ($offer, $($AncillaryRow.Bundles.Count) bundles unchanged)" }
 }
 
 # A Velociraptor exe's output files into the run log, as it wrote them,
@@ -4254,47 +4288,48 @@ function Invoke-VelociraptorGuiFirstStart {
     if (-not $ready) { throw "the GUI's first start (velociraptor.exe gui --nobrowser --noclient) wrote no configuration it listened with within $($script:VelociraptorGuiStartSeconds) s (exit code $($process.ExitCode))" }
 }
 
-# Velociraptor's extra artifacts imported with its own import (the row's
-# Artifact, Server.Import.Extras), headless, into this account's GUI
-# datastore: a collection of that server artifact against the GUI's own
-# configuration (velociraptor.exe --config <it> artifacts collect), as the
-# GUI's "Import Extra artifacts" does; the GUI's first start made headless
-# first where the datastore has no configuration yet. Nothing is done while
-# any Velociraptor of the catalogue runs. The Triage zip (the marker's) is
-# fetched first, for its SHA-256 and size in the records, the import's own
-# fetch keeping no hash. Afterwards the row's CheckArtifact must be seen in
-# the GUI's artifacts (artifacts list with the same configuration).
-# Returns Failure (empty on success; the record is then kept as it was)
-# and Detail.
-function Import-VelociraptorExtra {
-    param($AncillaryRow, $Remote, $State)
+# The installed Velociraptor an import runs: its exe, the folders of every
+# Velociraptor of the catalogue, and Refusal, why nothing can be imported
+# now (one of them runs), or empty. Throws when it isn't installed.
+function Get-VelociraptorImportTarget {
+    param($AncillaryRow, $State)
     $catalogueTool = @($script:Catalogue | Where-Object { $_.Name -eq $AncillaryRow.Tool }) | Select-Object -First 1
     if (-not $State.Tools.ContainsKey($AncillaryRow.Tool)) { throw "$($AncillaryRow.Tool) is not installed" }
     $exePath = Join-Path (Get-ToolInstalledFolder -Record $State.Tools[$AncillaryRow.Tool]) $catalogueTool.Gui
     if (-not [System.IO.File]::Exists($exePath)) { throw "$($AncillaryRow.Tool) is not installed" }
-    $velociraptorFolders = @($script:Catalogue | Where-Object { $_.Package -eq $catalogueTool.Package -and $State.Tools.ContainsKey($_.Name) } | ForEach-Object { Get-ToolInstalledFolder -Record $State.Tools[$_.Name] })
-    $running = @($velociraptorFolders | ForEach-Object { Get-ProcessRunningFrom -Folder $_ })
-    if ($running.Count -gt 0) { return [pscustomobject]@{ Failure = "Velociraptor is running ($($running -join ', ')): nothing imported (close it and run again)"; Detail = '' } }
+    $folders = @($script:Catalogue | Where-Object { $_.Package -eq $catalogueTool.Package -and $State.Tools.ContainsKey($_.Name) } | ForEach-Object { Get-ToolInstalledFolder -Record $State.Tools[$_.Name] })
+    $running = @($folders | ForEach-Object { Get-ProcessRunningFrom -Folder $_ })
+    $refusal = ''
+    if ($running.Count -gt 0) { $refusal = "Velociraptor is running ($($running -join ', ')): nothing imported (close it and run again)" }
+    return [pscustomobject]@{ ExePath = $exePath; Folders = $folders; Refusal = $refusal }
+}
 
-    $zipUrl = (@($AncillaryRow.Bundles | Where-Object { $_.Repository -eq $AncillaryRow.Repository -and $_.Path -eq $AncillaryRow.RepositoryPath }) | Select-Object -First 1).Url
-    try { $zipBefore = Get-ServedFileHash -Url $zipUrl -FileName ([System.IO.Path]::GetFileName($AncillaryRow.RepositoryPath)) }
-    catch { return [pscustomobject]@{ Failure = "the Triage zip could not be fetched ($(Get-OneLineMessage -ErrorRecord $_)): nothing imported"; Detail = '' } }
-
+# One of Velociraptor's own import artifacts (the row's Artifact, with
+# $ArtifactArguments) run headless into this account's GUI datastore: a
+# collection of that server artifact against the GUI's own configuration
+# (velociraptor.exe --config <it> artifacts collect), as the GUI does; the
+# GUI's first start made headless first where the datastore has no
+# configuration yet. Afterwards the row's CheckArtifact must be seen in the
+# GUI's artifacts (artifacts list with the same configuration). Returns
+# Failure (empty on success), ArtifactCount, Seconds and FirstStart (what
+# to add to the result where the GUI's first start was made).
+function Invoke-VelociraptorImport {
+    param($AncillaryRow, $Target, [string[]]$ArtifactArguments = @())
+    $result = [pscustomobject]@{ Failure = ''; ArtifactCount = 0; Seconds = 0; FirstStart = '' }
     $datastore = Get-VelociraptorGuiDatastore
     $configPath = Join-Path $datastore $script:VelociraptorGuiConfigName
-    $firstStart = ''
     if (-not [System.IO.File]::Exists($configPath)) {
-        try { Invoke-VelociraptorGuiFirstStart -ExePath $exePath -ConfigPath $configPath }
-        catch { return [pscustomobject]@{ Failure = "$(Get-OneLineMessage -ErrorRecord $_): nothing imported"; Detail = '' } }
-        $firstStart = "; the GUI's datastore made by its first start, headless"
+        try { Invoke-VelociraptorGuiFirstStart -ExePath $Target.ExePath -ConfigPath $configPath }
+        catch { $result.Failure = "$(Get-OneLineMessage -ErrorRecord $_): nothing imported"; return $result }
+        $result.FirstStart = "; the GUI's datastore made by its first start, headless"
     }
     $configArgument = '"' + $configPath + '"'
     $outputPath = Join-Path $script:stagingFolder 'velociraptor-import-output.txt'
     $errorPath = Join-Path $script:stagingFolder 'velociraptor-import-errors.txt'
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $exitCode = Invoke-ProcessAndWait -FilePath $exePath -Arguments @('--config', $configArgument, 'artifacts', 'collect', $AncillaryRow.Artifact, '--format', 'json', '-v') `
-        -WorkingDirectory $script:stagingFolder -OutputPath $outputPath -ErrorPath $errorPath
-    $seconds = [Math]::Round($clock.Elapsed.TotalSeconds)
+    $arguments = @('--config', $configArgument, 'artifacts', 'collect', $AncillaryRow.Artifact) + $ArtifactArguments + @('--format', 'json', '-v')
+    $exitCode = Invoke-ProcessAndWait -FilePath $Target.ExePath -Arguments $arguments -WorkingDirectory $script:stagingFolder -OutputPath $outputPath -ErrorPath $errorPath
+    $result.Seconds = [Math]::Round($clock.Elapsed.TotalSeconds)
     # Its log lines ([INFO] and the like, one sometimes right after the
     # "]" that closes a block of rows) into the run log; its rows (one per
     # artifact imported, JSON) counted
@@ -4303,23 +4338,60 @@ function Import-VelociraptorExtra {
     $importLogLines = @($lines | Where-Object { $_ -match '^\]?\[[A-Z]+\] ' })
     foreach ($line in $importLogLines) { Add-LogLine -Text "    | $line" }
     foreach ($outputFile in @($outputPath, $errorPath)) { Remove-OwnedFile -Path $outputFile -Root $script:stagingFolder }
-    $artifactCount = @($lines | Where-Object { $_ -match ('^\s*"_Source": "' + [regex]::Escape($AncillaryRow.Artifact) + '"') }).Count
+    $result.ArtifactCount = @($lines | Where-Object { $_ -match ('^\s*"_Source": "' + [regex]::Escape($AncillaryRow.Artifact) + '"') }).Count
     # A bundle it can't fetch is logged at [INFO] ("http_client: Error ..."),
-    # the import going on to the next one (0.77.4)
-    $errorLines = @($importLogLines | Where-Object { $_ -match '^\]?\[ERROR\]' -or $_ -match 'http_client: Error' })
-    if ($exitCode -ne 0) { return [pscustomobject]@{ Failure = "$($AncillaryRow.Artifact) exited with $exitCode"; Detail = '' } }
-    if ($errorLines.Count -gt 0) { return [pscustomobject]@{ Failure = "$($AncillaryRow.Artifact) logged $($errorLines.Count) error(s), so not every bundle is in (those it fetched are), the first: $($errorLines[0])"; Detail = '' } }
+    # and so is one whose site answered with an error page, saved as the zip
+    # ("Globber: zip: not a valid zip file ..."); the import goes on to the
+    # next one, exit code 0 (0.77.4, 0.77.6)
+    $errorLines = @($importLogLines | Where-Object { $_ -match '^\]?\[ERROR\]' -or $_ -match 'http_client: Error' -or $_ -match 'Globber: zip:' })
+    if ($exitCode -ne 0) { $result.Failure = "$($AncillaryRow.Artifact) exited with $exitCode"; return $result }
+    if ($errorLines.Count -gt 0) { $result.Failure = "$($AncillaryRow.Artifact) logged $($errorLines.Count) error(s), so not every bundle is in (those it fetched are), the first: $($errorLines[0])"; return $result }
 
     # The check: the artifact seen where the GUI looks
     $listPath = Join-Path $script:stagingFolder 'velociraptor-artifacts-list.txt'
     $listErrorPath = Join-Path $script:stagingFolder 'velociraptor-artifacts-list-errors.txt'
-    $listExitCode = Invoke-ProcessAndWait -FilePath $exePath -Arguments @('--config', $configArgument, 'artifacts', 'list') -WorkingDirectory $script:stagingFolder -OutputPath $listPath -ErrorPath $listErrorPath
+    $listExitCode = Invoke-ProcessAndWait -FilePath $Target.ExePath -Arguments @('--config', $configArgument, 'artifacts', 'list') -WorkingDirectory $script:stagingFolder -OutputPath $listPath -ErrorPath $listErrorPath
     $seen = $false
     if ([System.IO.File]::Exists($listPath)) { $seen = @([System.IO.File]::ReadAllLines($listPath) | Where-Object { $_.Trim() -eq $AncillaryRow.CheckArtifact }).Count -gt 0 }
     foreach ($outputFile in @($listPath, $listErrorPath)) { Remove-OwnedFile -Path $outputFile -Root $script:stagingFolder }
-    $left = @($velociraptorFolders | ForEach-Object { Get-ProcessRunningFrom -Folder $_ })
-    if ($left.Count -gt 0) { return [pscustomobject]@{ Failure = "Velociraptor still runs after the import: $($left -join ', ')"; Detail = '' } }
-    if ($listExitCode -ne 0 -or -not $seen) { return [pscustomobject]@{ Failure = "imported, but $($AncillaryRow.CheckArtifact) is not among the GUI's artifacts (artifacts list exited with $listExitCode)"; Detail = '' } }
+    $left = @($Target.Folders | ForEach-Object { Get-ProcessRunningFrom -Folder $_ })
+    if ($left.Count -gt 0) { $result.Failure = "Velociraptor still runs after the import: $($left -join ', ')"; return $result }
+    if ($listExitCode -ne 0 -or -not $seen) { $result.Failure = "imported, but $($AncillaryRow.CheckArtifact) is not among the GUI's artifacts (artifacts list exited with $listExitCode)" }
+    return $result
+}
+
+# Which of an import's bundles their sites don't serve now, each with why:
+# asked before the import, since Velociraptor's log names no bundle whose
+# site answered with an error page.
+function Get-UnservedBundle {
+    param($AncillaryRow)
+    foreach ($bundle in @($AncillaryRow.Bundles)) {
+        try { if (-not (Invoke-HttpHead -Uri $bundle.Url)) { "$($bundle.Url): not found (404)" } }
+        catch { "$($bundle.Url): $(Get-OneLineMessage -ErrorRecord $_)" }
+    }
+}
+
+# Velociraptor's extra artifacts imported with its own import
+# (Server.Import.Extras: Invoke-VelociraptorImport), as the GUI's "Import
+# Extra artifacts" does. Nothing is done while any Velociraptor of the
+# catalogue runs. The Triage zip (the marker's) is fetched first, for its
+# SHA-256 and size in the records, the import's own fetch keeping no hash.
+# A bundle its site doesn't serve is a failure, the others imported all the
+# same. Returns Failure (empty on success; the record is then kept as it
+# was) and Detail.
+function Import-VelociraptorExtra {
+    param($AncillaryRow, $Remote, $State)
+    $target = Get-VelociraptorImportTarget -AncillaryRow $AncillaryRow -State $State
+    if ($target.Refusal) { return [pscustomobject]@{ Failure = $target.Refusal; Detail = '' } }
+
+    $zipUrl = (@($AncillaryRow.Bundles | Where-Object { $_.Repository -eq $AncillaryRow.Repository -and $_.Path -eq $AncillaryRow.RepositoryPath }) | Select-Object -First 1).Url
+    try { $zipBefore = Get-ServedFileHash -Url $zipUrl -FileName ([System.IO.Path]::GetFileName($AncillaryRow.RepositoryPath)) }
+    catch { return [pscustomobject]@{ Failure = "the Triage zip could not be fetched ($(Get-OneLineMessage -ErrorRecord $_)): nothing imported"; Detail = '' } }
+
+    $failures = @(Get-UnservedBundle -AncillaryRow $AncillaryRow | ForEach-Object { "a bundle was not served, $_" })
+    $import = Invoke-VelociraptorImport -AncillaryRow $AncillaryRow -Target $target
+    if ($import.Failure) { $failures += $import.Failure }
+    if ($failures.Count -gt 0) { return [pscustomobject]@{ Failure = ($failures -join '; '); Detail = '' } }
     # Velociraptor fetches the zip itself and keeps no hash of what it
     # fetched, so the bytes it imported are not seen. The record's SHA-256
     # is of the zip this script fetched, the same before and after the
@@ -4331,23 +4403,91 @@ function Import-VelociraptorExtra {
     $zipSha256 = $zipBefore.Sha256
     $zipLength = $zipBefore.Length
 
-    Add-LogLine -Text "    $($AncillaryRow.Description): $($AncillaryRow.Artifact), $artifactCount artifacts in $seconds s, $($AncillaryRow.CheckArtifact) seen"
+    $datastore = Get-VelociraptorGuiDatastore
+    Add-LogLine -Text "    $($AncillaryRow.Description): $($AncillaryRow.Artifact), $($import.ArtifactCount) artifacts in $($import.Seconds) s, $($AncillaryRow.CheckArtifact) seen"
     Add-LogLine -Text "      into $datastore"
     Add-LogLine -Text "      Triage zip deploy $($Remote.Version), fetched from"
     Add-LogLine -Text "      $zipUrl"
     Add-LogLine -Text "      by this script before and after the import, the same both times:"
     Add-LogLine -Text "      SHA-256 $zipSha256"
     Add-LogLine -Text "      $zipLength bytes; Velociraptor's own fetch keeps no hash"
-    $State.Ancillary[$AncillaryRow.Tool] = @{
+    # The definitions of the rows imported on their own are on those rows'
+    # records, not on this one's: this import wouldn't put them back.
+    $otherDefinitions = @($script:AncillaryContent | Where-Object { $_.Kind -eq 'Import' -and $_.Key -ne $AncillaryRow.Key } | ForEach-Object { Get-DefinitionRelativePath -ArtifactName $_.CheckArtifact })
+    $State.Ancillary[$AncillaryRow.Key] = @{
         Commit = $Remote.Version; CommitUtc = $Remote.CommitUtc; CommitUrl = $Remote.Url; Marker = $Remote.Marker; SyncedUtc = (Format-UtcTime -Time (Get-Date))
-        Place = $datastore; Account = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ArtifactCount = $artifactCount
+        Place = $datastore; Account = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ArtifactCount = $import.ArtifactCount
         ToolVersion = [string]$State.Tools[$AncillaryRow.Tool].Version
-        Definitions = @(Get-VelociraptorDefinitionFile -Datastore $datastore)
-        ZipUrl = $zipUrl; ZipSha256 = $zipSha256; ZipLength = $zipLength; Seconds = $seconds
+        Definitions = @(Get-VelociraptorDefinitionFile -Datastore $datastore | Where-Object { $otherDefinitions -notcontains $_ })
+        ZipUrl = $zipUrl; ZipSha256 = $zipSha256; ZipLength = $zipLength; Seconds = $import.Seconds
     }
     return [pscustomobject]@{
         Failure = ''
-        Detail  = "$artifactCount artifacts imported in $seconds s, $($AncillaryRow.CheckArtifact) seen (Triage zip deploy $($Remote.Version.Substring(0, 12)))$firstStart"
+        Detail  = "$($import.ArtifactCount) artifacts imported in $($import.Seconds) s, $($AncillaryRow.CheckArtifact) seen ($(Format-ImportOffer -AncillaryRow $AncillaryRow -Remote $Remote))$($import.FirstStart)"
+    }
+}
+
+# The SHA-256 of the one file a released artifact's zip holds, which must
+# be $DefinitionName at its root: any other content would be imported too.
+# Throws on anything else.
+function Get-ReleasedDefinitionHash {
+    param([string]$ZipPath, [string]$DefinitionName)
+    $definitionPath = Join-Path $script:stagingFolder $DefinitionName
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
+        if ($entryNames.Count -ne 1 -or $entryNames[0] -cne $DefinitionName) { throw "the release's zip holds $($entryNames.Count) entries, not $DefinitionName alone: nothing imported" }
+        return (Copy-ZipEntryHashed -Entry $archive.Entries[0] -Target $definitionPath -RelativePath $DefinitionName).Sha256
+    } finally {
+        try { $archive.Dispose() } catch {}
+        Remove-OwnedFile -Path $definitionPath -Root $script:stagingFolder
+    }
+}
+
+# One artifact from a project's latest release (a row with a Source)
+# imported with Velociraptor's own Server.Import.ArtifactBundle
+# (Invoke-VelociraptorImport). The zip is downloaded first and checked
+# against GitHub's digest; Velociraptor then fetches it itself from the
+# same release's URL, and the definition it wrote in the datastore must be
+# the zip's, byte for byte. Returns as Import-VelociraptorExtra does, or
+# throws; either way a failure leaves the record as it was.
+function Import-VelociraptorRelease {
+    param($AncillaryRow, $Remote, $State)
+    $target = Get-VelociraptorImportTarget -AncillaryRow $AncillaryRow -State $State
+    if ($target.Refusal) { return [pscustomobject]@{ Failure = $target.Refusal; Detail = '' } }
+
+    $download = Save-VerifiedDownload -Remote $Remote -StagingFolder $script:stagingFolder
+    try {
+        Write-FileObtainedLine -Remote $Remote -Facts "SHA-256 $($download.Sha256); GitHub's digest: $($download.VendorHashMatched)"
+        if ($download.VendorHashMatched -ne 'yes') { throw "GitHub publishes no SHA-256 digest for $($Remote.FileName): nothing imported" }
+        $zipLength = (New-Object System.IO.FileInfo($download.Path)).Length
+        $releasedSha256 = Get-ReleasedDefinitionHash -ZipPath $download.Path -DefinitionName "$($AncillaryRow.CheckArtifact).yaml"
+    } finally { Remove-OwnedFile -Path $download.Path -Root $script:stagingFolder }
+
+    $import = Invoke-VelociraptorImport -AncillaryRow $AncillaryRow -Target $target -ArtifactArguments @('--args', "URL=$($Remote.Url)", '--args', "Tag=$($AncillaryRow.Tag)")
+    if ($import.Failure) { return [pscustomobject]@{ Failure = $import.Failure; Detail = '' } }
+
+    $datastore = Get-VelociraptorGuiDatastore
+    $definition = Get-DefinitionRelativePath -ArtifactName $AncillaryRow.CheckArtifact
+    $storedSha256 = Get-FileHashHex -Path (Join-Path (Join-Path $datastore $script:VelociraptorDefinitionsFolderName) $definition)
+    if ($storedSha256 -ne $releasedSha256) { return [pscustomobject]@{ Failure = "$($AncillaryRow.CheckArtifact) in the GUI's datastore is not the release's (SHA-256 $storedSha256, the release's $releasedSha256)"; Detail = '' } }
+
+    $offer = Format-ImportOffer -AncillaryRow $AncillaryRow -Remote $Remote
+    Add-LogLine -Text "    $($AncillaryRow.Description): $($AncillaryRow.Artifact), $offer in $($import.Seconds) s, $($AncillaryRow.CheckArtifact) seen"
+    Add-LogLine -Text "      into $datastore"
+    Add-LogLine -Text "      its definition there is the release's:"
+    Add-LogLine -Text "      SHA-256 $storedSha256"
+    $State.Ancillary[$AncillaryRow.Key] = @{
+        Version = $Remote.Version; Marker = $Remote.Marker; SyncedUtc = (Format-UtcTime -Time (Get-Date))
+        Place = $datastore; Account = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ArtifactCount = $import.ArtifactCount
+        ToolVersion = [string]$State.Tools[$AncillaryRow.Tool].Version
+        Definitions = @($definition); DefinitionSha256 = $storedSha256
+        ZipUrl = $Remote.Url; ZipSha256 = $download.Sha256; ZipLength = $zipLength; Seconds = $import.Seconds
+        VendorHashAlgorithm = $Remote.VendorHashAlgorithm; VendorHash = $Remote.VendorHash; VendorHashMatched = $download.VendorHashMatched
+    }
+    return [pscustomobject]@{
+        Failure = ''
+        Detail  = "$offer imported in $($import.Seconds) s, $($AncillaryRow.CheckArtifact) seen, its definition the release's$($import.FirstStart)"
     }
 }
 
@@ -4751,16 +4891,18 @@ function Get-InventoryLine {
             $lines.Add((ConvertTo-CsvLine -Cells @('Tool', $watchedCheck.Tool.Family, $watchedCheck.Tool.Category, $watchedCheck.Tool.Name, $program.DisplayVersion, '', 'no', '', '', '', '', '', '', '', '', $program.InstallLocation)))
         }
     }
-    foreach ($toolName in ($State.Ancillary.Keys | Sort-Object)) {
-        $ancillaryRecord = $State.Ancillary[$toolName]
-        $row = @($script:AncillaryContent | Where-Object { $_.Tool -eq $toolName }) | Select-Object -First 1
-        $description = $toolName
-        if ($row) { $description = $row.Description }
+    foreach ($ancillaryKey in ($State.Ancillary.Keys | Sort-Object)) {
+        $ancillaryRecord = $State.Ancillary[$ancillaryKey]
+        $row = @($script:AncillaryContent | Where-Object { $_.Key -eq $ancillaryKey }) | Select-Object -First 1
+        $description = $ancillaryKey
+        $toolName = $ancillaryKey
+        if ($row) { $description = $row.Description; $toolName = $row.Tool }
         $category = ''
         if ($State.Tools.ContainsKey($toolName)) { $category = [string]$State.Tools[$toolName].Category }
         # An import's row: its family is its tool's, its download the Triage
-        # zip as fetched for its hash, its location the GUI datastore it
-        # went into (a sync's content is in its tool's folder)
+        # zip as fetched for its hash (a released artifact's: its own zip,
+        # with GitHub's digest), its location the GUI datastore it went into
+        # (a sync's content is in its tool's folder)
         $family = 'Zimmerman'
         $downloadSha256 = ''
         $location = ''
@@ -4770,7 +4912,14 @@ function Get-InventoryLine {
             $downloadSha256 = [string]$ancillaryRecord.ZipSha256
             $location = [string]$ancillaryRecord.Place
         }
-        $lines.Add((ConvertTo-CsvLine -Cells @('Ancillary', $family, $category, $description, $ancillaryRecord.Commit, '', 'yes', $ancillaryRecord.CommitUrl, $downloadSha256, '', '', '', '', $ancillaryRecord.Commit, $ancillaryRecord.SyncedUtc, $location)))
+        # Content known by its commit has that as version and marker; a
+        # release's has a version and a marker of its own.
+        $version = $ancillaryRecord.Commit
+        $changeMarker = $ancillaryRecord.Commit
+        $sourceUrl = $ancillaryRecord.CommitUrl
+        if ($ancillaryRecord.Version) { $version = $ancillaryRecord.Version; $changeMarker = $ancillaryRecord.Marker; $sourceUrl = $ancillaryRecord.ZipUrl }
+        $lines.Add((ConvertTo-CsvLine -Cells @('Ancillary', $family, $category, $description, $version, '', 'yes', $sourceUrl, $downloadSha256,
+                    $ancillaryRecord.VendorHashAlgorithm, $ancillaryRecord.VendorHash, $ancillaryRecord.VendorHashMatched, '', $changeMarker, $ancillaryRecord.SyncedUtc, $location)))
     }
     return $lines.ToArray()
 }
@@ -5545,7 +5694,7 @@ foreach ($ancillaryRow in @($AncillaryContent | Where-Object { $name = $_.Tool; 
     try {
         $ancillaryCheck.Remote = Get-AncillaryRemote -AncillaryRow $ancillaryRow
         $record = $null
-        if ($state.Ancillary.ContainsKey($ancillaryRow.Tool)) { $record = $state.Ancillary[$ancillaryRow.Tool] }
+        if ($state.Ancillary.ContainsKey($ancillaryRow.Key)) { $record = $state.Ancillary[$ancillaryRow.Key] }
         # A record is current only while its content is there: the tool on
         # record and its content folder on disk (an import: the datastore
         # it went into is this account's GUI's, and still there).
@@ -5899,7 +6048,7 @@ foreach ($toolCheck in $toolChecks) {
                 } else {
                     if ($toolCheck.Record -and $toolCheck.Record.Shortcuts) { $newRecord.Shortcuts = @($toolCheck.Record.Shortcuts) }
                     $state.Tools[$catalogueTool.Name] = $newRecord
-                    Set-ImportPending -State $state -ToolName $catalogueTool.Name
+                    Set-ImportPending -State $state -AncillaryRows @($AncillaryContent | Where-Object { $_.Tool -eq $catalogueTool.Name })
                     $detail = "$(Format-DisplayVersion -Version $newRecord.Version) installed ($($newRecord.Build)); signer $($newRecord.Signer)"
                 }
                 Save-State -State $state -Path $statePath
@@ -5983,9 +6132,10 @@ foreach ($ancillaryCheck in $ancillaryChecks) {
     if ($ancillaryCheck.Row.Kind -eq 'Import') {
         Write-ConsoleLine -Text "Importing $name" -Indent 2
         try {
-            Set-ImportPending -State $state -ToolName $ancillaryCheck.Row.Tool
+            Set-ImportPending -State $state -AncillaryRows @($ancillaryCheck.Row)
             Save-State -State $state -Path $statePath
-            $import = Import-VelociraptorExtra -AncillaryRow $ancillaryCheck.Row -Remote $ancillaryCheck.Remote -State $state
+            if ($ancillaryCheck.Row.Source) { $import = Import-VelociraptorRelease -AncillaryRow $ancillaryCheck.Row -Remote $ancillaryCheck.Remote -State $state }
+            else { $import = Import-VelociraptorExtra -AncillaryRow $ancillaryCheck.Row -Remote $ancillaryCheck.Remote -State $state }
             if ($import.Failure) {
                 Add-RunWarning -Message "${name}: import failed: $($import.Failure)"
                 Add-Result -Group 'Ancillary content' -Name $name -Status 'WARN' -Detail 'import failed (see Warnings)'
