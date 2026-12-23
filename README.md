@@ -67,8 +67,8 @@ for four seconds.
   latest patch; .NET 9 and .NET 10 are separate lines.
 - Checks EvtxECmd's maps, RECmd's batch files and SQLECmd's maps on every run
   by the last commit to their folder upstream, and runs the tool's own
-  `--sync` when it has changed. Files retired upstream are removed (`--sync`
-  alone keeps them). Outside the content folder `--sync` should change
+  `--sync` when it has changed or a file the last sync left is missing.
+  Files retired upstream are removed (`--sync` alone keeps them). Outside the content folder `--sync` should change
   nothing, and that part of the tool's folder is compared after every
   `--sync`, failed or not, graded as `-Verify` grades it: a tool file on
   record changed or removed is a FAIL, a file not on record there
@@ -377,7 +377,7 @@ layout), to say so plainly.
 | `DirectUrl` | A file at a fixed URL; the server's headers are the change marker | `Url` (a template; `{0}` where `Package` is the URL) | Sysinternals |
 | `GitHubRelease` | The latest release's asset, its SHA-256 digest from the API the vendor's hash | none (`Package`, `AssetPattern` and `InstalledFileName` on the tool's row) | SRUM-DUMP, Velociraptor, DB Browser for SQLite |
 | `RedirectedUrl` | A permanent link that redirects to the current file; the vendor's hash read from the final URL | `Url`, `HashInUrlPattern`, `HashAlgorithm` | Visual C++ Redistributable |
-| `GitHubFile` | A file in a repository at the last commit to it, the version from the commit's message, the git blob hash the vendor's hash | `VersionPattern` (`Package`, `RepositoryPath` and `Branch` on the row) | AIM's driver package |
+| `GitHubFile` | A file in a repository at the newest of the last 30 commits to it whose message names a version, the git blob hash the vendor's hash | `VersionPattern` (`Package`, `RepositoryPath` and `Branch` on the row) | AIM's driver package |
 
 In a template, `{0}` is the row's `Package`, `{1}` the version the source
 states, `{2}` the build's suffix.

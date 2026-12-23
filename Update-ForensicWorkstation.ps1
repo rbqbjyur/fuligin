@@ -33,7 +33,8 @@
     needs (the Desktop Runtime only where a GUI tool needs it, since it also
     covers the plain runtime of its line), each kept at its latest patch. The ancillary content of EvtxECmd,
     RECmd and SQLECmd (maps, batch files) is checked on every run and synced
-    when it has changed upstream. So are Velociraptor's extra artifacts (the
+    when it has changed upstream or a file the last sync left is missing.
+    So are Velociraptor's extra artifacts (the
     Sigma, Artifact Exchange, Rapid7 Labs, Registry Hunter, SQLite Hunter
     and Triage bundles): Velociraptor's own import (Server.Import.Extras,
     the GUI's "Import Extra artifacts") runs headless, with no browser and
@@ -174,7 +175,7 @@ param(
 
 # ============================== CONFIG ==============================
 
-$WorkstationVersion = '1.3.0'
+$WorkstationVersion = '1.3.1'
 
 # No script-wide error suppression: every unit of work has its own try/catch.
 # Progress bars are off: Invoke-WebRequest in PowerShell 5.1 is many times
@@ -532,9 +533,10 @@ $WatchedTools = @(
 #                           headers; the version is the file's own
 #            GitHubFile     a file in the repository Package names, at the
 #                           row's RepositoryPath on its Branch, pinned to the
-#                           last commit to it; VersionPattern (group 1) reads
-#                           the version from the commit's message; the file's
-#                           git blob hash is the vendor's hash
+#                           newest commit to it whose message names a version
+#                           (VersionPattern, group 1; without one, the newest
+#                           commit); the file's git blob hash is the vendor's
+#                           hash
 $Sources = @(
     # Zimmerman: the vendor's index (tools.ericzimmermanstools.com redirects
     # to it). Its .NET builds are linked as /net<line>/<zip> or, since
@@ -571,8 +573,9 @@ $Sources = @(
     # Microsoft's permanent download links redirect to a URL holding the
     # file's SHA-256.
     [pscustomobject]@{ Name = 'MicrosoftDownload'; Kind = 'RedirectedUrl'; Url = '{0}'; HashInUrlPattern = '/([0-9A-Fa-f]{64})/[^/]+$'; HashAlgorithm = 'SHA256' }
-    # Arsenal's driver package in its repository: the commit's message names
-    # the driver version ("Driver/API 1.2.30.96").
+    # Arsenal's driver package in its repository: a release's commit names
+    # the driver version ("Driver/API 1.2.30.96"); one that names none (an
+    # "Evaluation package ...", "Driver packages") is passed over.
     [pscustomobject]@{ Name = 'ArsenalDriverSetup'; Kind = 'GitHubFile'; VersionPattern = 'Driver/API (\d+(?:\.\d+){3})' }
     # Watched tools ($WatchedTools): only the version is read. Exterro's
     # downloads index links a page per FTK Imager release
@@ -2119,20 +2122,21 @@ function Get-RedirectedUrlRemote {
             -VendorHashAlgorithm $vendorHashAlgorithm -VendorHash $vendorHash)
 }
 
-# The adapter for a file in a GitHub repository: the last commit to it on
-# the row's branch (its message names the version, by the source's
-# pattern), the download pinned to that commit, and the git blob hash
-# GitHub gives for the file at that commit.
+# The adapter for a file in a GitHub repository: the newest commit to it on
+# the row's branch whose message names a version, by the source's pattern
+# (looked for in the last 30, one API call), the download pinned to that
+# commit, and the git blob hash GitHub gives for the file at that commit.
+# Throws when none of them names one.
 function Get-GitHubFileRemote {
     param($Source, $Row, [string]$Build)
-    $commits = @(Get-GitHubJson -Path "/repos/$($Row.Package)/commits?path=$($Row.RepositoryPath)&sha=$($Row.Branch)&per_page=1")
+    $commits = @(Get-GitHubJson -Path "/repos/$($Row.Package)/commits?path=$($Row.RepositoryPath)&sha=$($Row.Branch)&per_page=30")
     if ($commits.Count -eq 0 -or -not $commits[0].sha) { return (New-Remote -Available $false -Detail "no commit found for $($Row.RepositoryPath)") }
     $commit = $commits[0]
     $version = ''
     if ($Source.VersionPattern) {
-        $versionMatch = [regex]::Match([string]$commit.commit.message, $Source.VersionPattern)
-        if (-not $versionMatch.Success) { throw "the last commit to $($Row.RepositoryPath) ($($commit.sha.Substring(0, 12))) names no version" }
-        $version = $versionMatch.Groups[1].Value
+        $commit = @($commits | Where-Object { [regex]::IsMatch([string]$_.commit.message, $Source.VersionPattern) }) | Select-Object -First 1
+        if (-not $commit) { throw "none of the last $($commits.Count) commits to $($Row.RepositoryPath) names a version" }
+        $version = [regex]::Match([string]$commit.commit.message, $Source.VersionPattern).Groups[1].Value
     }
     $content = Get-GitHubJson -Path "/repos/$($Row.Package)/contents/$($Row.RepositoryPath)?ref=$($commit.sha)"
     $url = "https://raw.githubusercontent.com/$($Row.Package)/$($commit.sha)/$($Row.RepositoryPath)"
@@ -4137,6 +4141,34 @@ function Sync-AncillaryContent {
     }
 }
 
+# The check of a synced content set against its record. Current only while
+# the tool is on record, its content folder is on disk, upstream's commit is
+# the one recorded, and every file the last sync left is still in that
+# folder (by name: their bytes are -Verify's to check). A tool replaced
+# since has no synced file on record until a sync finishes, so one that
+# failed is tried again. The folder is listed without going through a
+# junction or link (Get-FileTree). Returns Status and Detail as the check
+# lines take them.
+function Get-SyncCheck {
+    param($AncillaryRow, $Remote, $Record, $State)
+    if (-not $Remote.Available) { return [pscustomobject]@{ Status = 'Unavailable'; Detail = $Remote.Detail } }
+    $offer = "commit $($Remote.Marker.Substring(0, 12))"
+    if (-not $State.Tools.ContainsKey($AncillaryRow.Tool)) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not installed: $($AncillaryRow.Tool) isn't; $offer available" } }
+    $toolRecord = $State.Tools[$AncillaryRow.Tool]
+    $toolFolder = Get-ToolInstalledFolder -Record $toolRecord
+    $contentFolder = Join-Path $toolFolder $AncillaryRow.Folder
+    if (-not [System.IO.Directory]::Exists($contentFolder)) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not installed: no $($AncillaryRow.Folder) folder; $offer available" } }
+    if (-not $Record) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "not synced yet; $offer" } }
+    if ($Record.Commit -ne $Remote.Marker) { return [pscustomobject]@{ Status = 'Changed'; Detail = "changed upstream: $offer of $($Remote.CommitUtc)" } }
+    $syncedFiles = @($toolRecord.Files | Where-Object { $_.Class -eq 'Ancillary' } | ForEach-Object { $_.RelativePath })
+    if ($syncedFiles.Count -eq 0) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "no synced file on record: sync again; $offer" } }
+    $presentFiles = @{}       # a hashtable's keys ignore case, as Windows' file names do
+    foreach ($filePath in (Get-FileTree -Path $contentFolder).Files) { $presentFiles[(Get-RelativePath -Path $filePath -Root $toolFolder)] = $true }
+    $missingFiles = @($syncedFiles | Where-Object { -not $presentFiles.ContainsKey($_) })
+    if ($missingFiles.Count -gt 0) { return [pscustomobject]@{ Status = 'NotInstalled'; Detail = "$($missingFiles.Count) of the $($syncedFiles.Count) synced files missing: sync again; $offer" } }
+    return [pscustomobject]@{ Status = 'Current'; Detail = "current ($offer, all $($syncedFiles.Count) files there)" }
+}
+
 # --- Velociraptor's extra artifacts (ancillary content, Kind Import) ---
 
 # Marks the records of the given ancillary rows' imports as pending: an
@@ -5695,21 +5727,11 @@ foreach ($ancillaryRow in @($AncillaryContent | Where-Object { $name = $_.Tool; 
         $ancillaryCheck.Remote = Get-AncillaryRemote -AncillaryRow $ancillaryRow
         $record = $null
         if ($state.Ancillary.ContainsKey($ancillaryRow.Key)) { $record = $state.Ancillary[$ancillaryRow.Key] }
-        # A record is current only while its content is there: the tool on
-        # record and its content folder on disk (an import: the datastore
-        # it went into is this account's GUI's, and still there).
-        if ($ancillaryRow.Kind -eq 'Import') {
-            $importCheck = Get-ImportCheck -AncillaryRow $ancillaryRow -Remote $ancillaryCheck.Remote -Record $record -State $state
-            $ancillaryCheck.Status = $importCheck.Status; $ancillaryCheck.Detail = $importCheck.Detail
-        } else {
-            $contentPresent = $state.Tools.ContainsKey($ancillaryRow.Tool) -and [System.IO.Directory]::Exists((Join-Path (Get-ToolInstalledFolder -Record $state.Tools[$ancillaryRow.Tool]) $ancillaryRow.Folder))
-            if (-not $ancillaryCheck.Remote.Available) { $ancillaryCheck.Status = 'Unavailable'; $ancillaryCheck.Detail = $ancillaryCheck.Remote.Detail }
-            elseif (-not $state.Tools.ContainsKey($ancillaryRow.Tool)) { $ancillaryCheck.Status = 'NotInstalled'; $ancillaryCheck.Detail = "not installed: $($ancillaryRow.Tool) isn't; commit $($ancillaryCheck.Remote.Marker.Substring(0, 12)) available" }
-            elseif (-not $contentPresent) { $ancillaryCheck.Status = 'NotInstalled'; $ancillaryCheck.Detail = "not installed: no $($ancillaryRow.Folder) folder; commit $($ancillaryCheck.Remote.Marker.Substring(0, 12)) available" }
-            elseif (-not $record) { $ancillaryCheck.Status = 'NotInstalled'; $ancillaryCheck.Detail = "not synced yet; commit $($ancillaryCheck.Remote.Marker.Substring(0, 12))" }
-            elseif ($record.Commit -ne $ancillaryCheck.Remote.Marker) { $ancillaryCheck.Status = 'Changed'; $ancillaryCheck.Detail = "changed upstream: commit $($ancillaryCheck.Remote.Marker.Substring(0, 12)) of $($ancillaryCheck.Remote.CommitUtc)" }
-            else { $ancillaryCheck.Status = 'Current'; $ancillaryCheck.Detail = "current (commit $($record.Commit.Substring(0, 12)))" }
-        }
+        # A record is current only while its content is there (each check's
+        # own comment says what it looks for).
+        if ($ancillaryRow.Kind -eq 'Import') { $contentCheck = Get-ImportCheck -AncillaryRow $ancillaryRow -Remote $ancillaryCheck.Remote -Record $record -State $state }
+        else { $contentCheck = Get-SyncCheck -AncillaryRow $ancillaryRow -Remote $ancillaryCheck.Remote -Record $record -State $state }
+        $ancillaryCheck.Status = $contentCheck.Status; $ancillaryCheck.Detail = $contentCheck.Detail
     } catch {
         $ancillaryCheck.Status = 'Unknown'; $ancillaryCheck.Detail = "can't check: $(Get-OneLineMessage -ErrorRecord $_)"
     }

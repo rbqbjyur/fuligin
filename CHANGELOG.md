@@ -4,6 +4,26 @@ Notable changes to fuligin, `Update-ForensicWorkstation.ps1`. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.3.1 - unreleased
+
+Known issues: console text wraps at 80 columns, not 79, so on some
+80-column consoles a full line is followed by an empty one; a check
+line's detail that wraps continues at the column where a new detail would
+start.
+
+### Fixed
+- Arsenal Image Mounter's driver is installed and updated again when the
+  vendor's latest commit to its driver package names no version, as since
+  2026-12-22: the newest of the last 30 commits that names one is taken.
+  An unnamed commit's package is not offered, and the run doesn't mention
+  it.
+- A synced content set (the EvtxECmd and SQLECmd maps, the RECmd batch
+  files) is no longer reported current when a file the last sync left is
+  missing: the check line gives the number missing, and an update syncs the
+  set again. A file changed in place is still found by `-Verify` only. A
+  sync that failed after its tool was updated is now tried again on the
+  next run.
+
 ## 1.3.0 - 2026-12-23
 
 Known issues: console text wraps at 80 columns, not 79, so on some
