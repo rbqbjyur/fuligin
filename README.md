@@ -82,8 +82,15 @@ for four seconds.
   Velociraptor was installed or updated, or your GUI doesn't have them
   yet. Where the GUI has never been started, it is started once, headless,
   to make its datastore, then stopped. Afterwards Windows.Triage.Targets
-  must be among the GUI's artifacts. A failed import is a WARN and is
-  tried again next run; while Velociraptor runs, nothing is imported.
+  must be among the GUI's artifacts. A failed import, or a bundle its site
+  doesn't serve, is a WARN and is tried again next run; while Velociraptor
+  runs, nothing is imported.
+- Imports `Windows.Triage.Latro`, the Velociraptor artifact of my collector
+  [latro](https://github.com/rbqbjyur/latro), into the same datastore, from
+  latro's latest release: when a newer release is out, Velociraptor was
+  installed or updated, or your GUI doesn't have it. The release's zip is
+  checked against GitHub's SHA-256 digest, and the definition Velociraptor
+  stored against the zip's. A failure is a WARN, as above.
 - Verifies every download: SHA-256, the vendor's published hash where there
   is one (.NET, Arsenal Image Mounter, the Visual C++ Redistributable, AIM's
   driver package), the Authenticode signer of each exe the catalogue names
@@ -146,7 +153,7 @@ Unblock-File .\Update-ForensicWorkstation-*.ps1
   `-CheckOnly` and `-Verify` run without. One update runs at a time on a
   machine.
 - Internet access to the vendors' download sites, GitHub (the maps,
-  Velociraptor's artifact bundles and this script's releases) and
+  Velociraptor's artifact bundles, latro's and this script's releases) and
   Microsoft's .NET release metadata, through the account's system proxy
   settings. GitHub limits calls from an address
   without an account; when the limit is reached, the run says so until it
@@ -156,7 +163,7 @@ Unblock-File .\Update-ForensicWorkstation-*.ps1
   |---|---|
   | GitHub allows, per address, an hour | 60 |
   | With a token (below), an hour | 5,000 |
-  | A full run makes | about 15 |
+  | A full run makes | about 16 |
   | So full runs in an hour from one address, without a token | about 4 |
 
 ## Usage
@@ -264,9 +271,9 @@ SRUM-DUMP's exe is unsigned; it is checked against
 GitHub's digest and recorded by its SHA-256. Velociraptor's `gui` keeps its
 datastore in your temporary folder and serves its web interface on
 localhost, with a local client that collects from this machine. The
-extra artifacts are in that datastore: `velociraptor` from the PATH sees
-them with `--config %TEMP%\gui_datastore\server.config.yaml`, not
-without.
+extra artifacts and latro's are in that datastore: `velociraptor` from
+the PATH sees them with
+`--config %TEMP%\gui_datastore\server.config.yaml`, not without.
 
 The family says where a tool comes from; its category says what it
 examines, and that is how the workstation is laid out (Where things go):
@@ -349,6 +356,7 @@ is shared.
 | Add a prerequisite | A `$Sources` row for where it comes from, and an `$OtherPrerequisites` row naming it, its `Detect` kind (how the installed version is read) and its `Install` kind, with their settings; its `Capability` in the `Requires` of the tools that need it |
 | Put a tool in another category, or add a category | The row's `Category`; a new name in `$Categories`. The next update run moves the tool's folder as it is (nothing downloaded) and remakes its shortcuts |
 | Add a .NET runtime flavour, or maps synced like EvtxECmd's | A row of `$DotNetFlavours` or `$AncillaryContent` |
+| Import another project's Velociraptor artifact, or drop latro's | A row of `$AncillaryContent` with a `Source`, copied from latro's: the release's zip holds the one `.yaml`. Removing the row stops the import; the artifact stays in the GUI until you delete it there |
 | Run the scheduled update at another time | `$ScheduledUpdateTime` (local time), then `-ScheduledUpdate Enable` again |
 
 A `$Catalogue` row's `Build` names the build where the source doesn't
