@@ -4,6 +4,17 @@ Notable changes to fuligin, `Update-ForensicWorkstation.ps1`. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.3.2 - 2026-12-30
+
+Known issues: console text wraps at 80 columns, not 79, so on some
+80-column consoles a full line is followed by an empty one; a check
+line's detail that wraps continues at the column where a new detail would
+start.
+
+### Changed
+- The banner's figure: the cloak now has a nerd in it. Nothing else in the
+  script has changed since 1.3.1.
+
 ## 1.3.1 - 2026-12-23
 
 Known issues: console text wraps at 80 columns, not 79, so on some

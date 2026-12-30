@@ -175,7 +175,7 @@ param(
 
 # ============================== CONFIG ==============================
 
-$WorkstationVersion = '1.3.1'
+$WorkstationVersion = '1.3.2'
 
 # No script-wide error suppression: every unit of work has its own try/catch.
 # Progress bars are off: Invoke-WebRequest in PowerShell 5.1 is many times
@@ -200,16 +200,19 @@ $CheckNameWidth = 24        # the name column of the check lines; a longer name 
 # PowerShell's own redirection of the host's text (6>, *>) takes it along
 # with every other console line. {version}: this script's.
 $ConsoleBanner = @'
-       .
-     .###.
-    ##' '##        _____   _   _   _       ___    ____   ___   _   _
-   ##'   '##      |  ___| | | | | | |     |_ _|  / ___| |_ _| | \ | |
-   ##     ##      | |_    | | | | | |      | |  | |  _   | |  |  \| |
-   ##.   .##      |  _|   | |_| | | |___   | |  | |_| |  | |  | |\  |
-  ####. .####     |_|      \___/  |_____| |___|  \____| |___| |_| \_|
- ######o######
-####### #######   v{version} - forensic workstation, built and kept current
-######   ######
+           .
+        .#####.
+      .##'   '##.
+    .##'       '##.       _____   _   _   _       ___    ____   ___   _   _
+   ##  ___   ___  ##     |  ___| | | | | | |     |_ _|  / ___| |_ _| | \ | |
+   ## |   |#|   | ##     | |_    | | | | | |      | |  | |  _   | |  |  \| |
+   ## |___| |___| ##     |  _|   | |_| | | |___   | |  | |_| |  | |  | |\  |
+   ##  _________  ##     |_|      \___/  |_____| |___|  \____| |___| |_| \_|
+   ##. \_|_|_|_/ .##
+  ####.         .####    v{version} - forensic workstation, built and kept current
+ ########.   .########
+######### >o< #########
+########### ###########
 '@
 
 # Network: every request has a timeout; the system proxy of the running
